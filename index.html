@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Ihr Angebot</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #ffffff; --text: #1b1d23; --muted: #5d6270;
+    --line: #e2e5ee; --primary: #3d5a8c; --on-primary: #ffffff;
+    --ok: #2e7d32; --warn: #b26a00; --error: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121418; --card: #1c1f26; --text: #e8eaf0; --muted: #a3a8b5;
+      --line: #2e323c; --primary: #a9c3f5; --on-primary: #10203f;
+      --ok: #81c784; --warn: #ffb74d; --error: #f2b8b5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 20px; margin-bottom: 16px;
+  }
+  header.card { display: flex; gap: 16px; align-items: flex-start; }
+  header img { max-height: 56px; max-width: 160px; object-fit: contain; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  .muted { color: var(--muted); font-size: .92rem; }
+  .pre { white-space: pre-line; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line);
+    vertical-align: top; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .totals td { border: none; padding: 4px; }
+  .totals .gross td { font-weight: 700; font-size: 1.1rem; border-top: 1px solid var(--line); }
+  button, textarea { font: inherit; }
+  .actions { display: grid; gap: 12px; }
+  button {
+    border: 0; border-radius: 999px; padding: 14px 20px; cursor: pointer;
+    background: var(--primary); color: var(--on-primary); font-weight: 600;
+  }
+  button.secondary { background: transparent; color: var(--primary);
+    border: 1px solid var(--primary); }
+  button:disabled { opacity: .5; cursor: default; }
+  textarea { width: 100%; min-height: 110px; padding: 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .state { font-weight: 600; }
+  .state.ok { color: var(--ok); } .state.warn { color: var(--warn); }
+  .state.error { color: var(--error); }
+  .hidden { display: none; }
+  @media (max-width: 520px) {
+    th.unit, td.unit, th.ep, td.ep { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div id="loading" class="card">Angebot wird geladen …</div>
+  <div id="error" class="card hidden"><p class="state error" id="error-text"></p></div>
+
+  <div id="offer" class="hidden">
+    <header class="card">
+      <div style="flex:1">
+        <div class="muted" id="sender"></div>
+        <h1 id="title"></h1>
+        <div class="muted" id="meta"></div>
+      </div>
+      <img id="logo" alt="" class="hidden">
+    </header>
+
+    <section class="card">
+      <p class="pre" id="intro"></p>
+      <table>
+        <thead><tr>
+          <th>Pos.</th><th>Leistung</th><th class="num">Menge</th>
+          <th class="unit">Einh.</th><th class="num ep">EP</th><th class="num">GP</th>
+        </tr></thead>
+        <tbody id="positions"></tbody>
+      </table>
+      <table class="totals" style="margin-top:8px">
+        <tr><td>Summe netto</td><td class="num" id="net"></td></tr>
+        <tr><td id="vat-label"></td><td class="num" id="vat"></td></tr>
+        <tr class="gross"><td>Gesamtbetrag</td><td class="num" id="gross"></td></tr>
+      </table>
+      <p class="pre" id="closing"></p>
+    </section>
+
+    <section class="card" id="respond">
+      <h2 style="margin-top:0;font-size:1.15rem">Ihre Antwort</h2>
+      <div class="actions" id="choice">
+        <button id="accept">Angebot annehmen</button>
+        <button class="secondary" id="change">Änderung anfragen</button>
+      </div>
+      <div id="change-form" class="hidden">
+        <p class="muted">Was sollen wir anpassen? Wir melden uns mit einem
+          überarbeiteten Angebot.</p>
+        <textarea id="comment" maxlength="2000"
+          placeholder="z. B. bitte ohne Decke, dafür Flur mit anbieten"></textarea>
+        <div class="actions" style="margin-top:12px">
+          <button id="send-change">Änderungswunsch senden</button>
+          <button class="secondary" id="cancel-change">Zurück</button>
+        </div>
+      </div>
+      <p id="result" class="state hidden"></p>
+    </section>
+  </div>
+</main>
+<script>
+// Wird beim Veröffentlichen eingesetzt (öffentlicher Schlüssel – der
+// Zugriff ist in der Datenbank abgesichert, siehe offer_shares.sql).
+const SUPABASE_URL = "https://vayytvpaoulpssbchoiw.supabase.co";
+const SUPABASE_KEY = "sb_publishable_7OkPHr-T-32O-GzNYlEAWQ_1utlItmt";
+
+const $ = (id) => document.getElementById(id);
+const token = new URLSearchParams(location.search).get("a") || "";
+
+function euro(cents) {
+  return (cents / 100).toLocaleString("de-DE",
+    { style: "currency", currency: "EUR" });
+}
+function qty(q) {
+  return Number(q).toLocaleString("de-DE", { maximumFractionDigits: 2 });
+}
+function dateDe(iso) {
+  return iso ? new Date(iso).toLocaleDateString("de-DE") : "";
+}
+async function rpc(name, body) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Fehler ${res.status}`);
+  return res.json();
+}
+function fail(text) {
+  $("loading").classList.add("hidden");
+  $("error").classList.remove("hidden");
+  $("error-text").textContent = text;
+}
+function showState(status, respondedAt, comment) {
+  const r = $("result");
+  $("choice").classList.add("hidden");
+  $("change-form").classList.add("hidden");
+  r.classList.remove("hidden", "ok", "warn");
+  if (status === "accepted") {
+    r.classList.add("ok");
+    r.textContent = `Vielen Dank! Sie haben das Angebot am ${dateDe(respondedAt)} angenommen. Wir melden uns zur Terminabstimmung.`;
+  } else if (status === "changes_requested") {
+    r.classList.add("warn");
+    r.textContent = `Ihr Änderungswunsch vom ${dateDe(respondedAt)} ist bei uns angekommen${comment ? `: „${comment}“` : ""}. Sie erhalten ein überarbeitetes Angebot.`;
+  }
+}
+
+function render(data) {
+  const p = data.payload;
+  const c = p.company || {};
+  $("sender").textContent = c.senderLine || c.name || "";
+  $("title").textContent = `Angebot ${p.number}`;
+  $("meta").textContent = [p.subject, `vom ${dateDe(p.date)}`]
+    .filter(Boolean).join(" · ");
+  document.title = `Angebot ${p.number}${c.name ? " – " + c.name : ""}`;
+  if (c.logoBase64) {
+    $("logo").src = `data:image;base64,${c.logoBase64}`;
+    $("logo").classList.remove("hidden");
+  }
+  $("intro").textContent = p.intro || "";
+  $("closing").textContent = p.closing || "";
+  const body = $("positions");
+  p.positions.forEach((pos, i) => {
+    const tr = document.createElement("tr");
+    const cells = [
+      [String(i + 1), ""],
+      [pos.description ? `${pos.title}\n${pos.description}` : pos.title, "pre"],
+      [qty(pos.quantity), "num"],
+      [pos.unit, "unit"],
+      [euro(pos.unitPriceCents), "num ep"],
+      [euro(pos.totalCents), "num"],
+    ];
+    for (const [text, cls] of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      if (cls) td.className = cls;
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  });
+  $("net").textContent = euro(p.netCents);
+  $("vat-label").textContent = `zzgl. ${qty(p.vatPercent)} % MwSt.`;
+  $("vat").textContent = euro(p.vatCents);
+  $("gross").textContent = euro(p.grossCents);
+  $("loading").classList.add("hidden");
+  $("offer").classList.remove("hidden");
+  if (data.status !== "open") showState(data.status, data.respondedAt, data.comment);
+}
+
+async function respond(decision, comment) {
+  for (const b of document.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await rpc("respond_offer_share",
+      { p_token: token, p_decision: decision, p_comment: comment || "" });
+    if (!r) {
+      fail("Dieses Angebot kann nicht mehr beantwortet werden. Bitte wenden Sie sich direkt an uns.");
+      return;
+    }
+    showState(r.status, r.respondedAt, comment);
+  } catch (e) {
+    for (const b of document.querySelectorAll("button")) b.disabled = false;
+    alert("Das hat leider nicht geklappt. Bitte prüfen Sie die Internetverbindung und versuchen Sie es erneut.");
+  }
+}
+
+$("accept").onclick = () => {
+  if (confirm("Möchten Sie dieses Angebot verbindlich annehmen?")) respond("accepted");
+};
+$("change").onclick = () => {
+  $("choice").classList.add("hidden");
+  $("change-form").classList.remove("hidden");
+  $("comment").focus();
+};
+$("cancel-change").onclick = () => {
+  $("change-form").classList.add("hidden");
+  $("choice").classList.remove("hidden");
+};
+$("send-change").onclick = () => {
+  const text = $("comment").value.trim();
+  if (!text) { $("comment").focus(); return; }
+  respond("changes_requested", text);
+};
+
+(async () => {
+  if (!/^[0-9a-f]{32,128}$/.test(token)) {
+    fail("Der Link ist unvollständig. Bitte öffnen Sie den Link aus unserer E-Mail.");
+    return;
+  }
+  try {
+    const data = await rpc("get_offer_share", { p_token: token });
+    if (!data) {
+      fail("Dieses Angebot wurde nicht gefunden oder zurückgezogen.");
+      return;
+    }
+    render(data);
+  } catch (e) {
+    fail("Das Angebot konnte gerade nicht geladen werden. Bitte versuchen Sie es später erneut.");
+  }
+})();
+</script>
+</body>
+</html>
